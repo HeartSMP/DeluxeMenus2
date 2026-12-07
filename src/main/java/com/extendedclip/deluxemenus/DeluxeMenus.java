@@ -103,7 +103,9 @@ public class DeluxeMenus extends JavaPlugin {
             this.ephemeralCooldownManager.clearAll();
         }
 
-        itemHooks.clear();
+        if (this.itemHooks != null) {
+            this.itemHooks.clear();
+        }
 
         HandlerList.unregisterAll(this);
     }
@@ -258,6 +260,10 @@ public class DeluxeMenus extends JavaPlugin {
 
         if (Bukkit.getPluginManager().isPluginEnabled("ItemsAdder")) {
             this.itemHooks.put("itemsadder", new ItemsAdderHook());
+        }
+
+        if (Bukkit.getPluginManager().isPluginEnabled("EcoItems")) {
+            this.itemHooks.put("ecoitems", new EcoItemsHook(this));
         }
 
         if (Bukkit.getPluginManager().isPluginEnabled("Nexo")) {
