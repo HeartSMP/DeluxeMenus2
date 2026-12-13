@@ -153,18 +153,19 @@ public class MenuHolder implements InventoryHolder {
                 boolean m = false;
                 for (MenuItem item : e.values()) {
 
-                    if (item.options().viewRequirements().isPresent()) {
-
-                        if (item.options().viewRequirements().get().evaluate(this)) {
-                            m = true;
-                            active.add(item);
-                            break;
-                        }
-                    } else {
-                        m = true;
-                        active.add(item);
-                        break;
+                    boolean visible = item.options().viewRequirements().isEmpty()
+                            || item.options().viewRequirements().get().evaluate(this);
+                    if (!visible) {
+                        continue;
                     }
+                    active.add(item);
+                    // Items with a dynamic_slot are placed later at their resolved slot, same as when the menu opens,
+                    // so they neither claim this slot nor hide the items below them.
+                    if (item.options().dynamicSlot().isPresent()) {
+                        continue;
+                    }
+                    m = true;
+                    break;
                 }
 
                 if (!m) {
@@ -179,6 +180,8 @@ public class MenuHolder implements InventoryHolder {
             Bukkit.getScheduler().runTask(plugin, () -> {
 
                 boolean update = false;
+                // Same as when the menu opens: a dynamic item is stored with its resolved slot, so clicks find it.
+                final Set<MenuItem> resolved = new HashSet<>();
 
                 for (MenuItem item : active) {
 
@@ -199,6 +202,7 @@ public class MenuHolder implements InventoryHolder {
 
                             if (dynamic >= 0 && dynamic < menu.options().size()) {
                                 slot = dynamic;
+                                item = new MenuItem(plugin, item.options().asBuilder().slot(slot).build());
                             } else {
                                 continue;
                             }
@@ -213,9 +217,10 @@ public class MenuHolder implements InventoryHolder {
                     }
 
                     getInventory().setItem(slot, iStack);
+                    resolved.add(item);
                 }
 
-                setActiveItems(active);
+                setActiveItems(resolved);
 
                 if (update && updateTask == null) {
                     startUpdatePlaceholdersTask();
