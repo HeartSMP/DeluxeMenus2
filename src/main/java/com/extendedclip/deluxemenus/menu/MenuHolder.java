@@ -136,22 +136,26 @@ public class MenuHolder implements InventoryHolder {
             return;
         }
 
+        if (updating) {
+            // The previous refresh has not finished yet
+            return;
+        }
+
         setUpdating(true);
 
         Bukkit.getScheduler().runTaskAsynchronously(this.plugin, () -> {
 
             final Set<MenuItem> active = new HashSet<>();
+            final int size = getInventory().getSize();
+            final boolean[] claimed = new boolean[size];
 
-            for (int i = 0; i < getInventory().getSize(); i++) {
-                TreeMap<Integer, MenuItem> e = menu.getMenuItems().get(i);
+            // Dynamic items are stored under their own keys outside the inventory (-1000, -1001, ...),
+            // so walk every entry, not only the slots 0..size-1.
+            for (java.util.Map.Entry<Integer, TreeMap<Integer, MenuItem>> entry : menu.getMenuItems().entrySet()) {
+                final int key = entry.getKey();
+                final boolean staticSlot = key >= 0 && key < size;
 
-                if (e == null) {
-                    getInventory().setItem(i, null);
-                    continue;
-                }
-
-                boolean m = false;
-                for (MenuItem item : e.values()) {
+                for (MenuItem item : entry.getValue().values()) {
 
                     boolean visible = item.options().viewRequirements().isEmpty()
                             || item.options().viewRequirements().get().evaluate(this);
@@ -160,21 +164,23 @@ public class MenuHolder implements InventoryHolder {
                     }
                     active.add(item);
                     // Items with a dynamic_slot are placed later at their resolved slot, same as when the menu opens,
-                    // so they neither claim this slot nor hide the items below them.
+                    // so they neither claim a slot nor hide the items below them.
                     if (item.options().dynamicSlot().isPresent()) {
                         continue;
                     }
-                    m = true;
+                    if (staticSlot) {
+                        claimed[key] = true;
+                    }
                     break;
-                }
-
-                if (!m) {
-                    getInventory().setItem(i, null);
                 }
             }
 
             if (active.isEmpty()) {
-                Menu.closeMenu(plugin, getViewer(), true);
+                Bukkit.getScheduler().runTask(plugin, () -> {
+                    Menu.closeMenu(plugin, getViewer(), true);
+                    setUpdating(false);
+                });
+                return;
             }
 
             Bukkit.getScheduler().runTask(plugin, () -> {
@@ -182,6 +188,8 @@ public class MenuHolder implements InventoryHolder {
                 boolean update = false;
                 // Same as when the menu opens: a dynamic item is stored with its resolved slot, so clicks find it.
                 final Set<MenuItem> resolved = new HashSet<>();
+
+                final Set<Integer> placed = new HashSet<>();
 
                 for (MenuItem item : active) {
 
@@ -197,8 +205,8 @@ public class MenuHolder implements InventoryHolder {
 
                     if (item.options().dynamicSlot().isPresent()) {
                         try {
-                            String slotStr = setPlaceholdersAndArguments(item.options().dynamicSlot().get());
-                            Integer dynamic = Integer.parseInt(slotStr);
+                            String slotStr = setPlaceholdersAndArguments(item.options().dynamicSlot().get()).trim();
+                            int dynamic = (int) Math.floor(Double.parseDouble(slotStr));
 
                             if (dynamic >= 0 && dynamic < menu.options().size()) {
                                 slot = dynamic;
@@ -216,8 +224,19 @@ public class MenuHolder implements InventoryHolder {
                         continue;
                     }
 
+                    if (item.options().updatePlaceholders()) {
+                        update = true;
+                    }
+
                     getInventory().setItem(slot, iStack);
+                    placed.add(slot);
                     resolved.add(item);
+                }
+
+                for (int i = 0; i < size; i++) {
+                    if (!claimed[i] && !placed.contains(i)) {
+                        getInventory().setItem(i, null);
+                    }
                 }
 
                 setActiveItems(resolved);
